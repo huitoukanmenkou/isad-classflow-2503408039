@@ -12,7 +12,9 @@
   var REPO_FILE = "选课名单.json";
   var XLSX_LIB = "../vendor/xlsx.full.min.js";
   var DB_NAME = "isad-classflow";
-  var GH_API = "https://api.github.com/repos/DSDH-Python/ISAD";
+  /* 作业库：上传目标改指本人仓库，避免误写课程仓库（v1.1 起） */
+  var GH_API = "https://api.github.com/repos/huitoukanmenkou/isad-classflow-2503408039";
+  var GH_REPO = "huitoukanmenkou/isad-classflow-2503408039";
   var GH_BRANCH = "main";
   var GH_TOKEN_KEY = "isad_classflow_github_token_v1";
   var STATUS = ["正常", "请假", "缺勤", "迟到", "早退", "其他"];
@@ -405,7 +407,7 @@
   function openUploadModal(){
     var token = getToken();
     var body =
-      '<p class="cf-sub">将当前名单直接提交到线上仓库 <code>DSDH-Python/ISAD</code> → <code>' + REPO_FILE + '</code>（<code>' + GH_BRANCH + '</code> 分支）。</p>' +
+      '<p class="cf-sub">将当前名单直接提交到线上仓库 <code>' + GH_REPO + '</code> → <code>' + REPO_FILE + '</code>（<code>' + GH_BRANCH + '</code> 分支）。</p>' +
       '<label class="cf-field"><span>GitHub Personal Access Token</span>' +
         '<input type="password" id="cfToken" autocomplete="off" spellcheck="false" placeholder="ghp_… 或 github_pat_…" value="' + esc(token) + '">' +
       '</label>' +
@@ -434,7 +436,7 @@
       status.textContent = "正在提交到 GitHub…";
       return putOnline(token, text, sha);
     }).then(function(res){
-      var url = res.html_url || ("https://github.com/DSDH-Python/ISAD/blob/" + GH_BRANCH + "/" + ghPath());
+      var url = res.html_url || ("https://github.com/" + GH_REPO + "/blob/" + GH_BRANCH + "/" + ghPath());
       status.innerHTML = '✓ 已上传并提交 · <a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">查看线上文件 →</a>';
       status.className = "cf-sub cf-ok-inline";
       toast("已上传到线上仓库");
