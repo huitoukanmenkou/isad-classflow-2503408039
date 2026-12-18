@@ -1,0 +1,45 @@
+{
+  "room": "ISAD",
+  "date": "2026-12-18",
+  "sessionNo": 1,
+  "generatedAt": "2026-12-18T02:12:41.000Z",
+  "dir": "data/ISAD/2026-12-18/session-1",
+  "files": [
+    {
+      "path": "data/ISAD/2026-12-18/session-1/danmaku.json",
+      "bytes": 641,
+      "sha256": "db78171ef8dc536d36f7803268b13a6845af80fe179d94eb96d383b2a3081f48"
+    },
+    {
+      "path": "data/ISAD/2026-12-18/session-1/questions.json",
+      "bytes": 505,
+      "sha256": "25c0e9b7b883009fa8dd8d2d65b9dba9dcf45e6aec32362b3d58c8bb08d38c55"
+    },
+    {
+      "path": "data/ISAD/2026-12-18/session-1/answers.json",
+      "bytes": 654,
+      "sha256": "a89b49c9cfbd6daa42bf762e263040ec64f144d776c9fe32457a781aa841abc9"
+    },
+    {
+      "path": "data/ISAD/2026-12-18/session-1/roster.json",
+      "bytes": 786,
+      "sha256": "45982e049f7e6e8279055e06389a70b1a9c0e635c090462c8af27fd6e13fadf4"
+    },
+    {
+      "path": "data/ISAD/2026-12-18/session-1/attendance.json",
+      "bytes": 698,
+      "sha256": "8a2530a288b8ce5533f62d45e61d5b8eb2b5854a6ec0a2f87557138af6baf64e"
+    },
+    {
+      "path": "data/ISAD/2026-12-18/session-1/schema.json",
+      "bytes": 3616,
+      "sha256": "2c604dbe43ce38dfcc177bf9fa8098bdea3ac75f8d6982beb0796ffec4f37263"
+    }
+  ],
+  "counts": {
+    "danmaku": 3,
+    "questions": 1,
+    "answers": 2,
+    "roster": 3
+  }
+}

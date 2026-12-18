@@ -1,0 +1,23 @@
+{
+  "room": "ISAD",
+  "date": "2026-12-18",
+  "sessionNo": 1,
+  "exportedAt": "2026-12-18T02:12:41.000Z",
+  "count": 1,
+  "items": [
+    {
+      "id": 11,
+      "stem": "课堂数据入仓的目录粒度应到哪一层？",
+      "options": [
+        "课程",
+        "日期",
+        "节次",
+        "班级"
+      ],
+      "answerIndex": 2,
+      "explanation": "一天两节课若不区分节次会互相覆盖。",
+      "published": true,
+      "createdAt": "2026-12-18T02:12:00.000Z"
+    }
+  ]
+}

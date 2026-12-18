@@ -1,0 +1,30 @@
+{
+  "room": "ISAD",
+  "date": "2026-12-18",
+  "sessionNo": 1,
+  "exportedAt": "2026-12-18T02:12:41.000Z",
+  "count": 3,
+  "items": [
+    {
+      "id": 101,
+      "content": "老师这题是不是选 B",
+      "nickname": "陈予安",
+      "visible": true,
+      "createdAt": "2026-12-18T02:10:11.000Z"
+    },
+    {
+      "id": 102,
+      "content": "第 3 题没看懂",
+      "nickname": "林书禾",
+      "visible": true,
+      "createdAt": "2026-12-18T02:10:19.000Z"
+    },
+    {
+      "id": 103,
+      "content": "同上",
+      "nickname": "周允成",
+      "visible": false,
+      "createdAt": "2026-12-18T02:10:24.000Z"
+    }
+  ]
+}

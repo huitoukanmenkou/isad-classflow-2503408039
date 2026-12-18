@@ -449,6 +449,298 @@
     });
   }
 
+  /* ================= 课堂数据入仓（A5） =================
+     依据 04-详细设计.md §4.1.6 / §4.1.7：一次课堂落 7 个文件到
+     data/<课堂号>/<日期>/session-<节次>/，最后写 _manifest.json 并回读校验。
+     与 scripts/archive.mjs 使用同一字段规范（仓库根 schema.json）。 */
+
+  function todayStr(){
+    var d = new Date(), p = function(n){ return ("0" + n).slice(-2); };
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  }
+  function maskId(id){
+    var s = trim(id);
+    if(!s) return "";
+    if(s.length <= 6) return s.slice(0, 2) + "****";
+    return s.slice(0, 4) + "****" + s.slice(-2);
+  }
+  function sha256Hex(text){
+    if(!window.crypto || !window.crypto.subtle) return Promise.reject(new Error("当前环境不支持 WebCrypto"));
+    return window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)).then(function(buf){
+      var b = new Uint8Array(buf), s = "";
+      for(var i = 0; i < b.length; i++) s += ("0" + b[i].toString(16)).slice(-2);
+      return s;
+    });
+  }
+  function idHash(id){ return sha256Hex("cf:" + trim(id)).then(function(h){ return h.slice(0, 16); }); }
+  function repoPathEncoded(p){
+    return String(p).split("/").map(encodeURIComponent).join("/");
+  }
+  function getFileSha(token, repoPath){
+    return fetch(GH_API + "/contents/" + repoPathEncoded(repoPath) + "?ref=" + GH_BRANCH, {headers:ghHeaders(token)})
+      .then(function(r){
+        if(r.status === 200) return r.json().then(function(j){ return j.sha || null; });
+        if(r.status === 404) return null;
+        if(r.status === 401) throw new Error("E401 令牌无效或已过期");
+        if(r.status === 403) throw new Error("E403 没有访问权限或请求过于频繁");
+        throw new Error("E402 HTTP " + r.status);
+      });
+  }
+  function getFileText(token, repoPath){
+    return fetch(GH_API + "/contents/" + repoPathEncoded(repoPath) + "?ref=" + GH_BRANCH, {headers:ghHeaders(token)})
+      .then(function(r){ return r.status === 200 ? r.json() : null; })
+      .then(function(j){
+        if(!j || !j.content) return "";
+        return decodeURIComponent(escape(atob(String(j.content).replace(/\s/g, ""))));
+      });
+  }
+  function putFile(token, repoPath, text, sha, message){
+    var payload = {message: message || "ClassFlow: 课堂数据入仓", content:toBase64(text), branch:GH_BRANCH};
+    if(sha) payload.sha = sha;
+    return fetch(GH_API + "/contents/" + repoPathEncoded(repoPath), {
+      method:"PUT", headers:ghHeaders(token), body:JSON.stringify(payload)
+    }).then(function(r){
+      return r.json().then(function(j){
+        var failed = (typeof r.status === "number") ? (r.status >= 400) : !r.ok;
+        if(failed) throw new Error((r.status === 409 ? "E409 内容冲突，" : "E404 ") + (j.message || ("HTTP " + r.status)));
+        return j;
+      });
+    });
+  }
+  /* 退避重试 1s / 3s / 9s，最多 3 次（04 §4.4.3） */
+  function putWithRetry(token, repoPath, text, message){
+    var delays = [1000, 3000, 9000], attempt = 0;
+    function once(){
+      return getFileSha(token, repoPath).then(function(sha){
+        return putFile(token, repoPath, text, sha, message);
+      }).catch(function(e){
+        var msg = (e && e.message) || "";
+        var retryable = msg.indexOf("E409") === 0 || msg.indexOf("E404") === 0 || msg.indexOf("Failed") > -1 || msg.indexOf("fetch") > -1;
+        if(!retryable || attempt >= delays.length) throw e;
+        var wait = delays[attempt++];
+        return new Promise(function(res){ setTimeout(res, wait); }).then(once);
+      });
+    }
+    return once();
+  }
+  function fetchAllDanmaku(){
+    var out = [], last = 0, guard = 0;
+    function loop(){
+      if(guard++ > 40) return Promise.resolve(out);
+      return cloud().fetchDanmaku(last, 100).then(function(rows){
+        if(!rows.length) return out;
+        rows.forEach(function(r){ out.push(r); last = Math.max(last, r.id); });
+        return loop();
+      });
+    }
+    return loop();
+  }
+  function fetchAllQuestions(){
+    var out = [], last = 0, guard = 0;
+    function loop(){
+      if(guard++ > 40) return Promise.resolve(out);
+      return cloud().fetchQuestions(last).then(function(rows){
+        if(!rows.length) return out;
+        rows.forEach(function(r){ out.push(r); last = Math.max(last, r.id); });
+        return loop();
+      });
+    }
+    return loop();
+  }
+  function fetchAllAnswers(questions){
+    var out = [];
+    return questions.reduce(function(chain, q){
+      return chain.then(function(){
+        return cloud().fetchAnswers(q.id).then(function(rows){
+          rows.forEach(function(r){ out.push(r); });
+        });
+      });
+    }, Promise.resolve()).then(function(){ return out; });
+  }
+  /* 组装 7 个文件（与 scripts/archive.mjs 同规则） */
+  function buildArchive(opt){
+    var room = opt.room, date = opt.date, sessionNo = opt.sessionNo;
+    var dir = "data/" + room + "/" + date + "/session-" + sessionNo;
+    /* 与 Node 侧一致：导出时间取本批数据的最晚记录时间，保证重复入仓字节一致 */
+    var stamps = [].concat(opt.danmaku || [], opt.questions || [], opt.answers || [])
+      .map(function(r){ return r.created_at || r.createdAt || ""; })
+      .filter(function(s){ return /^\d{4}-\d{2}-\d{2}T/.test(s); })
+      .sort();
+    var exportedAt = stamps.length ? stamps[stamps.length - 1] : new Date().toISOString();
+    var answerIdx = {};
+    opt.questions.forEach(function(q){
+      answerIdx[q.id] = (typeof q.answer_index === "number") ? q.answer_index : Number(q.answer_index);
+    });
+    var answers = opt.answers.map(function(a){
+      return {
+        id: a.id,
+        questionId: a.question_id,
+        studentIdMasked: maskId(a.student_id || a.display_name),
+        studentIdHash: "",
+        displayName: a.display_name || "",
+        choice: a.choice,
+        correct: answerIdx[a.question_id] === a.choice,
+        createdAt: a.created_at || ""
+      };
+    });
+    var students = (state.roster.学生 || []).map(function(s, i){
+      return {
+        seq: s.序号 || i + 1,
+        studentIdMasked: maskId(s.学号),
+        studentIdHash: "",
+        name: s.姓名 || "",
+        major: s.专业 || "未填写",
+        status: s.状态 || "正常",
+        note: s.备注 || ""
+      };
+    });
+    return Promise.all(answers.map(function(a, i){
+      return idHash(opt.answers[i].student_id || opt.answers[i].display_name).then(function(h){ a.studentIdHash = h; });
+    }).concat(students.map(function(s, i){
+      return idHash((state.roster.学生[i] || {}).学号).then(function(h){ s.studentIdHash = h; });
+    }))).then(function(){
+      var files = {};
+      files["danmaku.json"] = JSON.stringify({room:room, date:date, sessionNo:sessionNo, exportedAt:exportedAt,
+        count:opt.danmaku.length, items:opt.danmaku.map(function(d){
+          return {id:d.id, content:d.content, nickname:d.nickname, visible:d.visible !== false, createdAt:d.created_at || ""};
+        })}, null, 2);
+      files["questions.json"] = JSON.stringify({room:room, date:date, sessionNo:sessionNo, exportedAt:exportedAt,
+        count:opt.questions.length, items:opt.questions.map(function(q){
+          var opts = q.options;
+          if(typeof opts === "string"){ try { opts = JSON.parse(opts); } catch(e){ opts = []; } }
+          return {id:q.id, stem:q.stem, options:opts || [], answerIndex:answerIdx[q.id],
+            explanation:q.explanation || "", published:q.published !== false, createdAt:q.created_at || ""};
+        })}, null, 2);
+      files["answers.json"] = JSON.stringify({room:room, date:date, sessionNo:sessionNo, exportedAt:exportedAt,
+        count:answers.length, items:answers}, null, 2);
+      files["roster.json"] = JSON.stringify({course:state.roster.课程 || "信息系统分析与设计",
+        exportedAt:exportedAt, count:students.length, students:students}, null, 2);
+      files["attendance.json"] = JSON.stringify({room:room, date:date, sessionNo:sessionNo, exportedAt:exportedAt,
+        count:students.length,
+        items:students.map(function(s){
+          return {studentIdHash:s.studentIdHash, studentIdMasked:s.studentIdMasked, name:s.name, status:s.status};
+        }),
+        audit:(opt.audit || [])}, null, 2);
+      var schemaText = JSON.stringify(opt.schema || {}, null, 2);
+      files["schema.json"] = schemaText;
+      var names = Object.keys(files);
+      return Promise.all(names.map(function(n){ return sha256Hex(files[n]); })).then(function(hashes){
+        var manifest = {
+          room:room, date:date, sessionNo:sessionNo, generatedAt:exportedAt, dir:dir,
+          files:names.map(function(n, i){
+            return {path: dir + "/" + n, bytes: new TextEncoder().encode(files[n]).length, sha256: hashes[i]};
+          }),
+          counts:{danmaku:opt.danmaku.length, questions:opt.questions.length, answers:answers.length, roster:students.length}
+        };
+        files["_manifest.json"] = JSON.stringify(manifest, null, 2);
+        return {dir:dir, files:files, manifest:manifest};
+      });
+    });
+  }
+  function archiveClassroom(opt){
+    opt = opt || {};
+    var token = getToken();
+    if(!token) return Promise.reject(new Error("E401 缺少 GitHub 令牌：请先在「上传」中填写并记住令牌"));
+    var room = trim(opt.room) || cloud().config.defaultRoom;
+    var date = trim(opt.date) || todayStr();
+    var sessionNo = parseInt(opt.sessionNo, 10) || 1;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return Promise.reject(new Error("E401 日期格式应为 YYYY-MM-DD"));
+    var progress = opt.onProgress || function(){};
+    var ctx = {};
+    return Promise.all([
+      fetch(GH_API + "/contents/schema.json?ref=" + GH_BRANCH, {headers:ghHeaders(token)})
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(j){
+          if(!j || !j.content) return {};
+          try { return JSON.parse(decodeURIComponent(escape(atob(String(j.content).replace(/\s/g, ""))))); } catch(e){ return {}; }
+        })
+    ]).then(function(res){
+      ctx.schema = res[0] || {};
+      progress("拉取弹幕…");
+      return fetchAllDanmaku();
+    }).then(function(danmaku){
+      ctx.danmaku = danmaku;
+      progress("拉取题目…");
+      return fetchAllQuestions();
+    }).then(function(questions){
+      ctx.questions = questions;
+      progress("拉取作答…");
+      return fetchAllAnswers(questions);
+    }).then(function(answers){
+      ctx.answers = answers;
+      progress("组装 7 个文件…");
+      return buildArchive({room:room, date:date, sessionNo:sessionNo, danmaku:ctx.danmaku,
+        questions:ctx.questions, answers:ctx.answers, audit:(cloud().getAudit ? cloud().getAudit() : []), schema:ctx.schema});
+    }).then(function(arch){
+      ctx.arch = arch;
+      var names = Object.keys(arch.files);
+      var skipped = [], commit = null;
+      var chain = Promise.resolve();
+      names.forEach(function(name){
+        chain = chain.then(function(){
+          var path = arch.dir + "/" + name;
+          progress("写入 " + name + "…");
+          return getFileText(token, path).then(function(remote){
+            if(remote && remote === arch.files[name]){
+              skipped.push(path);
+              return null;
+            }
+            return putWithRetry(token, path, arch.files[name], "ClassFlow: 入仓 " + arch.dir);
+          }).then(function(res){ if(res && res.commit) commit = res.commit; });
+        });
+      });
+      return chain.then(function(){
+        progress("回读校验…");
+        return getFileText(token, arch.dir + "/_manifest.json");
+      }).then(function(remoteManifest){
+        var ok = false;
+        try { ok = JSON.parse(remoteManifest).counts.answers === arch.manifest.counts.answers; } catch(e){ ok = false; }
+        return {dir:arch.dir, counts:arch.manifest.counts, skipped:skipped,
+          commitUrl: commit ? commit.html_url : "", verified: ok};
+      });
+    });
+  }
+  function openArchiveModal(){
+    var body =
+      '<p class="cf-sub">把本次课堂的弹幕、题目、作答、名单、考勤组装成 7 个 JSON，写入 ' +
+        '<code>data/&lt;课堂号&gt;/&lt;日期&gt;/session-&lt;节次&gt;/</code>（依据 04 §4.1.6）。</p>' +
+      '<label class="cf-field"><span>课堂号</span><input id="cfArcRoom" type="text" maxlength="24" value="' +
+        esc((liveIdentity() && liveIdentity().room) || cloud().config.defaultRoom) + '"></label>' +
+      '<label class="cf-field"><span>日期</span><input id="cfArcDate" type="date" value="' + todayStr() + '"></label>' +
+      '<label class="cf-field"><span>节次</span><input id="cfArcSession" type="number" min="1" max="6" value="1"></label>' +
+      '<label class="cf-field"><span>GitHub 令牌</span><input type="password" id="cfArcToken" autocomplete="off" value="' + esc(getToken()) + '" placeholder="ghp_…"></label>' +
+      '<p class="cf-sub" id="cfArcStatus">令牌只需 Contents 写权限，仅本次会话使用。</p>';
+    var foot =
+      '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>' +
+      '<button type="button" class="cf-btn" data-cf-modal="doArchive">开始入仓</button>';
+    openModal("课堂数据入仓", body, foot);
+  }
+  function doArchive(){
+    var token = byId("cfArcToken") ? byId("cfArcToken").value.trim() : "";
+    if(!token){ toast("请输入 GitHub 令牌", "warn"); return; }
+    state.githubToken = token;
+    var status = byId("cfArcStatus");
+    var setStatus = function(msg){ if(status) status.textContent = msg; };
+    setStatus("开始…");
+    archiveClassroom({
+      room: byId("cfArcRoom").value, date: byId("cfArcDate").value, sessionNo: byId("cfArcSession").value,
+      onProgress: setStatus
+    }).then(function(r){
+      var tail = r.verified ? "回读校验一致" : "回读校验不一致，请检查";
+      status.innerHTML = "✓ " + r.dir + " · 弹幕 " + r.counts.danmaku + " / 题 " + r.counts.questions +
+        " / 作答 " + r.counts.answers + " / 名单 " + r.counts.roster +
+        (r.skipped.length ? " · 跳过 " + r.skipped.length + " 个未变文件" : "") +
+        " · " + tail +
+        (r.commitUrl ? ' · <a href="' + esc(r.commitUrl) + '" target="_blank" rel="noopener noreferrer">查看提交 →</a>' : "");
+      status.className = "cf-sub cf-ok-inline";
+      toast("入仓完成");
+    }).catch(function(e){
+      setStatus("✗ " + ((e && e.message) || "未知错误"));
+      status.className = "cf-sub cf-err-inline";
+      toast("入仓失败：" + ((e && e.message) || ""), "warn");
+    });
+  }
+
   /* ---------------- 悬浮条 ---------------- */
   function initDock(){
     if(byId("cfDock")) return;
@@ -463,6 +755,7 @@
         '<button type="button" class="cf-tool" data-cf="danmaku" aria-pressed="false"><span class="cf-ico">弹</span><span>弹幕</span></button>' +
         '<button type="button" class="cf-tool" data-cf="practice"><span class="cf-ico">练</span><span>练习</span></button>' +
         '<button type="button" class="cf-tool" data-cf="export" title="上传到线上仓库（GitHub）"><span class="cf-ico">云</span><span>上传</span></button>' +
+        '<button type="button" class="cf-tool" data-cf="archive" title="课堂数据入仓（A5）"><span class="cf-ico">仓</span><span>入仓</span></button>' +
       '</div>' +
       '<button type="button" class="cf-toggle" id="cfToggle" aria-expanded="false" aria-controls="cfTools" aria-label="展开 ClassFlow 课堂工具">' +
         '<span class="cf-mark">CF</span><span class="cf-name">ClassFlow</span><span class="cf-arrow" aria-hidden="true">›</span>' +
@@ -495,6 +788,7 @@
       else if(action === "danmaku") toggleDanmaku(btn);
       else if(action === "practice") openPractice();
       else if(action === "export") openUploadModal();
+      else if(action === "archive") openArchiveModal();
     });
   }
 
@@ -873,8 +1167,9 @@
       '</select></label>' +
       '<label class="cf-field"><span>课堂号</span><input id="cfLiveRoom" type="text" maxlength="24" value="' + esc(cloud().config.defaultRoom) + '" placeholder="ISAD"></label>' +
       '<label class="cf-field"><span>昵称 / 姓名</span><input id="cfLiveName" type="text" maxlength="40" placeholder="例如：张三"></label>' +
-      '<div id="cfTeacherGate" hidden><label class="cf-field"><span>教师口令</span><input id="cfTeacherCode" type="password" autocomplete="off" placeholder="教师演示口令"></label>' +
-      '<p class="cf-sub">教师口令仅用于本机切换演示角色，不写入云端、不作安全鉴权。</p></div>';
+      '<div id="cfTeacherGate" hidden><label class="cf-field"><span>教师口令</span><input id="cfTeacherCode" type="password" autocomplete="off" placeholder="教师课堂码"></label>' +
+      '<p class="cf-sub">安全边界：口令以不可逆哈希（PBKDF2-SHA256，10 万次迭代）保存在课堂元数据中，源码与控制台不含明文；' +
+        '连续 3 次错误锁定 60 秒。该机制用于课堂内区分教师角色，<b>不等同于账号登录或强鉴权</b>。</p></div>';
     var foot =
       '<button type="button" class="cf-btn ghost" data-cf-modal="close">取消</button>' +
       '<button type="button" class="cf-btn" data-cf-modal="liveEnter">进入课堂</button>';
@@ -887,13 +1182,20 @@
     var room = byId("cfLiveRoom").value.trim();
     var name = byId("cfLiveName").value.trim();
     if(!name){ toast("请输入昵称", "warn"); return; }
-    if(role === "teacher" && !cloud().checkTeacherCode(byId("cfTeacherCode").value)){
-      toast("教师口令不正确", "warn"); return;
-    }
-    cloud().setIdentity(role, room, name);
-    startLiveSync();
-    openLivePanel();
-    toast("已进入课堂：" + (room || cloud().config.defaultRoom));
+    /* A3：口令校验改为异步（PBKDF2 哈希比对），失败原因由云端层给出可读文案 */
+    var gate = (role === "teacher")
+      ? cloud().checkTeacherCode(byId("cfTeacherCode").value, room).catch(function(e){
+          toast((e && e.message) || "教师口令不正确", "warn");
+          return false;
+        })
+      : Promise.resolve(true);
+    gate.then(function(ok){
+      if(!ok) return;
+      cloud().setIdentity(role, room, name);
+      startLiveSync();
+      openLivePanel();
+      toast("已进入课堂：" + (room || cloud().config.defaultRoom));
+    });
   }
   function stopLiveSync(){
     if(state.live.dmStop){ state.live.dmStop(); state.live.dmStop = null; }

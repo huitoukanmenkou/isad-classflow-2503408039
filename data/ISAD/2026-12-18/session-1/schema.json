@@ -1,0 +1,132 @@
+{
+  "$id": "classflow-archive-schema-v1",
+  "说明": "课堂数据入仓文件规范（浏览器端 buildArchive 与 scripts/archive.mjs 共用）。依据 04-详细设计.md §4.1.6。",
+  "version": "1.0",
+  "dirPattern": "data/<课堂号>/<YYYY-MM-DD>/session-<节次>/",
+  "files": {
+    "danmaku.json": {
+      "必填": [
+        "room",
+        "date",
+        "sessionNo",
+        "exportedAt",
+        "count",
+        "items"
+      ],
+      "items[]": {
+        "id": "number 弹幕主键",
+        "content": "string ≤200 字",
+        "nickname": "string 昵称",
+        "visible": "boolean 是否上墙",
+        "createdAt": "string ISO8601"
+      }
+    },
+    "questions.json": {
+      "必填": [
+        "room",
+        "date",
+        "sessionNo",
+        "exportedAt",
+        "count",
+        "items"
+      ],
+      "items[]": {
+        "id": "number 题目主键",
+        "stem": "string ≤500 字",
+        "options": "string[] 选项文本，2–6 项",
+        "answerIndex": "number 正确选项下标，仅教师端归档包含",
+        "explanation": "string 解析",
+        "published": "boolean",
+        "createdAt": "string ISO8601"
+      }
+    },
+    "answers.json": {
+      "必填": [
+        "room",
+        "date",
+        "sessionNo",
+        "exportedAt",
+        "count",
+        "items"
+      ],
+      "items[]": {
+        "id": "number 作答主键",
+        "questionId": "number 题号",
+        "studentIdMasked": "string 前 4 + **** + 后 2",
+        "studentIdHash": "string sha256('cf:'+学号) 前 16 位",
+        "displayName": "string",
+        "choice": "number 所选下标",
+        "correct": "boolean 由 answers.json 与 questions.answerIndex 本地判定",
+        "createdAt": "string ISO8601"
+      }
+    },
+    "roster.json": {
+      "必填": [
+        "course",
+        "exportedAt",
+        "count",
+        "students"
+      ],
+      "students[]": {
+        "seq": "number 序号",
+        "studentIdMasked": "string 掩码学号",
+        "studentIdHash": "string 哈希学号",
+        "name": "string 姓名",
+        "major": "string 专业，空值填「未填写」",
+        "status": "string 正常|请假|缺勤|迟到|早退|其他",
+        "note": "string 备注"
+      }
+    },
+    "attendance.json": {
+      "必填": [
+        "room",
+        "date",
+        "sessionNo",
+        "exportedAt",
+        "count",
+        "items",
+        "audit"
+      ],
+      "items[]": {
+        "studentIdHash": "string",
+        "studentIdMasked": "string",
+        "name": "string",
+        "status": "string 同 roster.status"
+      },
+      "audit[]": {
+        "at": "string ISO8601",
+        "action": "string verify_ok|verify_fail|lock",
+        "room": "string"
+      }
+    },
+    "schema.json": "本规范的快照，随目录分发以便离线校验",
+    "_manifest.json": {
+      "必填": [
+        "room",
+        "date",
+        "sessionNo",
+        "generatedAt",
+        "dir",
+        "files",
+        "counts"
+      ],
+      "files[]": {
+        "path": "string 仓库相对路径",
+        "bytes": "number",
+        "sha256": "string 全串"
+      },
+      "counts": {
+        "danmaku": "number",
+        "questions": "number",
+        "answers": "number",
+        "roster": "number"
+      }
+    }
+  },
+  "隐私规则": {
+    "学号": "文件中只出现掩码学号与哈希学号，不落原文",
+    "姓名": "保留，用于教师核对与点名复算",
+    "口令": "任何文件不得出现教师口令或其明文"
+  },
+  "幂等规则": "逐文件比对 sha256，内容一致即跳过，不产生空 commit"
+}

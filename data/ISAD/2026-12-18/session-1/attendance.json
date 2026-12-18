@@ -1,0 +1,34 @@
+{
+  "room": "ISAD",
+  "date": "2026-12-18",
+  "sessionNo": 1,
+  "exportedAt": "2026-12-18T02:12:41.000Z",
+  "count": 3,
+  "items": [
+    {
+      "studentIdHash": "91d172b6d9ef200f",
+      "studentIdMasked": "2503****01",
+      "name": "陈予安",
+      "status": "正常"
+    },
+    {
+      "studentIdHash": "5ddde6c34ded605c",
+      "studentIdMasked": "2503****02",
+      "name": "林书禾",
+      "status": "正常"
+    },
+    {
+      "studentIdHash": "4d65b1621faddd52",
+      "studentIdMasked": "2503****03",
+      "name": "周允成",
+      "status": "请假"
+    }
+  ],
+  "audit": [
+    {
+      "at": "2026-12-18T02:05:02.000Z",
+      "action": "verify_ok",
+      "room": "ISAD"
+    }
+  ]
+}

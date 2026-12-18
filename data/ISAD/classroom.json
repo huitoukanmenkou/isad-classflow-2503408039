@@ -1,0 +1,13 @@
+{
+  "schema": "classflow-classroom-v1",
+  "说明": "教师口令的不可逆摘要。明文不落仓库；口令由教师本人设定，勿写入任何文件。",
+  "room": "ISAD",
+  "teacherCodeHash": "fc7a5d065e8026520addb7e50846b624aac30d10cd7cc48971a2f978235aab58",
+  "salt": "ISAD",
+  "algorithm": "PBKDF2-SHA256",
+  "iterations": 100000,
+  "codeExpiresAt": "2026-12-19T11:17:37.428Z",
+  "sessionNo": 1,
+  "generatedAt": "2026-12-18T11:17:37.428Z",
+  "nonce": "3d81bff1"
+}
