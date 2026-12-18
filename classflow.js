@@ -847,6 +847,7 @@
       else if(a === "liveSend") sendLive();
       else if(a === "liveBack") openTeacherPanel(liveIdentity());
       else if(a === "save") openUploadModal();
+      else if(a === "doArchive") doArchive();
       else if(a === "doUpload") performUpload();
       else if(a === "localSave") saveToRepo();
       else if(a === "download"){ downloadJson(rosterJson()); toast("已下载 选课名单.json"); }
