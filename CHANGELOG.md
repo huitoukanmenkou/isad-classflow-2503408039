@@ -25,8 +25,14 @@
 | `classflow.js` | ① `enterLive()` 改为异步门禁（`.catch` 提示云端可读文案，学生分支 `Promise.resolve(true)`）；② 教师入口增加安全边界说明文案；③ 新增 `buildArchive()` / `archiveClassroom()` / `putFile()` / `putWithRetry()` / `fetchAllDanmaku()` 等；④ `initDock()` 增加「仓」入仓入口与弹窗 | ①② A3 的 UI 与边界说明（细则「无 UI 说明扣 1」）；③④ A5 课堂数据入仓 |
 | `classflow/index.html` | 演示页文案补「入仓」入口说明 | 与新的悬浮条入口保持一致 |
 
-### 验证
+### 修复（测试阶段发现，详见 `06-测试报告.md`）
 
+| 缺陷 | 现象 | 修复 |
+| --- | --- | --- |
+| D-01（高） | 「开始入仓」按钮点击无响应：弹窗 footer 的 `data-cf-modal` 分发器缺 `doArchive` 分支 | `classflow.js` 补分支（`3669fdd`） |
+| D-02（中） | 同一批数据重复入仓哈希每次都变、幂等失效：`exportedAt` 用了 `now()` | 导出时间改取本批数据最晚 `created_at`，Node 与浏览器两端同步 |
+
+### 验证
 ```bash
 node --check classflow.js          # 通过
 node --check classflow-cloud.js    # 通过
