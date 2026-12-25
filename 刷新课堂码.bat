@@ -7,7 +7,7 @@ echo ============================================
 echo.
 if not "%~1"=="" goto runcode
 set "CODE="
-set /p CODE=Enter today classroom code (>=6 chars, keep it in your head): 
+set /p CODE=Enter today classroom code (at least 6 chars): 
 if "%CODE%"=="" goto empty
 goto run
 :runcode
